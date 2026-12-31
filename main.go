@@ -9,34 +9,54 @@ import (
 	"strings"
 )
 
-func main() {
-	file, err := os.Open("messages.txt")
-	if err != nil {
-		log.Fatalf("failed to open file: %v", err)
-	}
-	defer file.Close()
+const (
+	inputFilePath = "messages.txt"
+)
 
-	currentLineContents := ""
-	data := make([]byte, 8)
-	for {
-		n, err := file.Read(data)
-		if err != nil {
-			if currentLineContents != "" {
-				fmt.Printf("read: %s\n", currentLineContents)
+func main() {
+	file, err := os.Open(inputFilePath)
+	if err != nil {
+		log.Fatalf("failed to open %s: %v", inputFilePath, err)
+	}
+
+	fmt.Printf("Reading data from %s\n", inputFilePath)
+	fmt.Println("=====================================")
+
+	stringCh := getLinesChannel(file)
+	for line := range stringCh {
+		fmt.Printf("read: %s\n", line)
+	}
+}
+
+func getLinesChannel(f io.ReadCloser) <-chan string {
+
+	stringCh := make(chan string)
+	go func() {
+		defer f.Close()
+		defer close(stringCh)
+		currentLineContents := ""
+		data := make([]byte, 8)
+		for {
+			n, err := f.Read(data)
+			if err != nil {
+				if currentLineContents != "" {
+					stringCh <- currentLineContents
+					currentLineContents = ""
+				}
+				if errors.Is(err, io.EOF) {
+					return
+				}
+				fmt.Printf("error: %v\n", err)
+				return
+			}
+
+			parts := strings.Split(string(data[:n]), "\n")
+			for i := 0; i < len(parts)-1; i++ {
+				stringCh <- currentLineContents + parts[i]
 				currentLineContents = ""
 			}
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			fmt.Printf("error: %v\n", err)
-			break
+			currentLineContents += parts[len(parts)-1]
 		}
-
-		parts := strings.Split(string(data[:n]), "\n")
-		for i := 0; i < len(parts)-1; i++ {
-			fmt.Printf("read: %s\n", currentLineContents+parts[i])
-			currentLineContents = ""
-		}
-		currentLineContents += parts[len(parts)-1]
-	}
+	}()
+	return stringCh
 }
